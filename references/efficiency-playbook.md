@@ -86,7 +86,8 @@ SKILL 第 2 节的七步按"讲清楚"排列；实际执行按依赖关系并行
 
 ## 6. 缓存与增量返工
 
-- 缓存目录 `<项目目录>/.cache/<视频sha256>/`：`frames/ contact_*.jpg cuts.txt audio.wav whisper.txt subs/`；按"视频文件 hash + prep 脚本版本"失效，重跑命中即跳过。
+- **复用缓存（服务返工，可选约定）**：`<项目目录>/.cache/<视频sha256>/` 可集中存放 `frames/ contact_*.jpg cuts.txt audio.wav whisper.txt subs/`，按"视频文件 hash + prep 脚本版本"失效，重跑命中即跳过。当前 `prep_video.py` 默认把 `frames/ subs/ contact_*.jpg subsheet_*.jpg audio.wav scene.log` 直接写到 `--out`（任务目录根），并未自动建 `.cache/<sha256>/`；要跨重跑复用，可在 prep 后把这些产物移入 `.cache/<sha256>/`，或重跑时用独立 `--out` 目录承接。
+- **交付后清理（服务交付，必做）**：缓存复用与交付收尾是两件事。该条飞书回读通过、本地 xlsx 归档、镜头图齐全并交付后，跑 `scripts/cleanup_cache.py --root <项目根> --apply`（默认档删 `frames/ subs/ contact_*.jpg subsheet_*.jpg audio.wav scene.log prep.log`；`--deep` 再加 `cuts/probe/whisper/values/styles`）。脚本有"spec 镜数=镜头图数 + 本地 xlsx 存在"安全闸，未交付完整会整体跳过；`镜头NN.jpg`、`横版分镜表_*.xlsx`、`spec.json` 永不删。详见 SKILL 第 10 节。
 - **只改模块/公式/文案**：改 `spec.json` → 重建本地带图 xlsx → `update_feishu_sheet.py <目录> <token> <sheet_id>` 原地更新 A5/B6/第6行底色，**不重抽帧、不重嵌图、不换链接**。
 - **改切点/切片**：重跑 `prep_video.py --shots` 出切片 → 重建 xlsx → 飞书重嵌受影响列（或镜数变化时整表重发）。
 - 同系列片（如同一品牌多条）复用 spec 骨架、模块公式、样式与切片规格；模块库见 `selling-point-taxonomy.md`。
@@ -113,5 +114,6 @@ SKILL 第 2 节的七步按"讲清楚"排列；实际执行按依赖关系并行
 | `build_table.py spec.json --out x.xlsx`（`--no-images` 出导入版） | 固定十行版式、模块配色、TwoCellAnchor 嵌图 | 本地归档 / 备选导入版 |
 | `publish_breakdown.py <项目目录>` | 备选：build 两版 → 导入飞书 → 样式 → 逐格嵌图 → 回读校验，打印 URL | 需先审 xlsx / 导入保真 |
 | `update_feishu_sheet.py <目录> <token> <sheet_id>` | 改 spec 后原地更新 A5/B6/第6行底色并回读 | 已发布表改模块/公式 |
+| `cleanup_cache.py <目录...> 或 --root <根> [--apply] [--deep] [--include-tmp]` | 交付后安全清理过程缓存；默认 dry-run，`--apply` 才删，带交付完整性安全闸 | 每条交付完成后收尾 |
 
 > 脚本只负责版式与自动化；切点、模块、口播/字幕对齐、公式条证据由模型判断，质量门见 SKILL 第 6 节。

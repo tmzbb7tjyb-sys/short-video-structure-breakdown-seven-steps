@@ -30,6 +30,7 @@
 - 多条视频并行只加速无依赖环节：不同飞书表（不同 token）可并行 `publish_breakdown.py`；**同一表内 `+cells-set-image` 默认串行**，并发写同一 spreadsheet 易触发 revision 冲突/限流，确需并发用 `-P 4` 小步验证，失败立即回退串行并补嵌失败列。
 - ffmpeg/whisper 是 CPU 密集，多条同时转写并行度按核数（建议 2–3），过载反而更慢；抽帧与转写可在单条内并行。
 - 缓存按「视频 sha256 + prep 脚本版本」存 `.cache/`，命中即跳过；改模块/公式只跑 `update_feishu_sheet.py` 原地更新（不换链接、不重嵌图），改切点才重切片并重嵌受影响列。
+- **交付后必须清缓存**：`frames/ subs/ contact_*.jpg subsheet_*.jpg audio.wav scene.log prep.log` 是可由 prep 重跑重建的过程缓存，交付（飞书回读 float=0/embed=镜数 + 本地 xlsx 归档 + 镜头图齐全）后用 `scripts/cleanup_cache.py --apply` 清理；`--deep` 再清 `cuts/probe/whisper/values/styles`。**`镜头NN.jpg`、`横版分镜表_*.xlsx`、`spec.json` 是交付/返工依据，绝不删**；脚本有 spec 镜数=镜头图数 + xlsx 存在的安全闸，未交付完整会整体跳过。禁止 `rm -rf *.jpg` 或 `rm -rf 目录/*`（会误删镜头图）；`_tmp_*.xlsx` 默认不删，需 `--include-tmp`。
 - 飞书直建（`publish_direct_feishu.py`，默认）跳过本地 xlsx 与 workbook-import，只省 build×2+import 的秒级中转，**逐格嵌图的网络往返与 whisper/人工复核才是大头**；本地切片文件夹与 spec 必须保留，最后仍补一份本地 xlsx 归档。
 - `+workbook-create --values @file --styles @file` 可同传两个 @file，一步写值+样式；`--values` 搭配 `--styles` 时 styles 项的 `name` 被忽略。**回执 token 在 `data.spreadsheet.spreadsheet_token`、url 在 `data.spreadsheet.url`**（不是 data.token），脚本已兼容两种位置。
 - 直建后必须 `+workbook-info` 取 `sheet_id`（默认子表常叫 `Sheet1`，不要猜），再嵌图；回读用 `+workbook-info` 的 `merged_cells_count`（应为合并数）、`+sheet-info` 的 `frozen_rows/frozen_columns/merged_cells/row_heights`、`+cells-get --include style` 的 `background_color` 确认样式真生效，不能只看 create 回执 ok。
