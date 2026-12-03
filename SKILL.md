@@ -20,6 +20,8 @@ description: 短视频结构拆分-七步法 1.0。把一条竖屏带货片或�
 
 文件名用中文语义化，时长写整秒（25s / 35s），不用编号或会话 id。
 
+**交付目录收尾（必做）**：飞书回读通过、本地带图 xlsx 归档、镜头图与表同序后，跑 `scripts/cleanup_cache.py` 清理过程缓存，目录最终只留 `横版分镜表_*.xlsx`、`镜头NN.jpg`、`切片总览.jpg`、`spec.json`；`frames/`、`subs/`、`contact_*.jpg`、`subsheet_*.jpg`、`audio.wav`、`scene.log` 等中间缓存不随交付保留。清理规则、安全闸与 `--deep` 档见第 10 节。
+
 **产出顺序（默认：飞书直建优先，spec.json 是唯一事实源）**：本地 ffmpeg 抽帧/切片与 whisper 转写 → 模型复核并写 `spec.json` → `publish_direct_feishu.py` 用 `+workbook-create --values/--styles` 一步建表（写十行值＋合并＋配色＋行高列宽＋冻结）→ `+cells-set-image` 逐格 embed → 回读校验（float=0 / embed=镜数）→ 最后 `build_table.py` 归档一份带图 xlsx 到本地文件夹 → 交付飞书链接与本地文件夹。本地 xlsx 由脚本生成、**不是从飞书下载**；飞书图片只走单元格 embed，禁止上传带图 xlsx（会变浮动图）。改稿用 `update_feishu_sheet.py` 原地更新飞书（不换链接）。**备选旧路径**（需先在本地审 xlsx 或依赖导入保真时）：`build_table.py` 出带图＋无图两版 → 无图版 `+workbook-import` → `+styles-put` → 嵌图，见 `references/efficiency-playbook.md` 第 2 节。
 
 ## 2. 流水线
@@ -104,6 +106,7 @@ python3 scripts/build_table.py spec.json --no-images --out 导入用_无图.xlsx
 - 在线表回读一遍，确认行高、字号、模块、图片在位再交付。
 - **图片只允许存在一层**：飞书侧 `+float-image-list` 返回 0，且第 10 行 `embed-image` 数 = 镜数（单元格内嵌，非浮动）。带图 xlsx 导入会生成浮动图，必须用 `--no-images` 版导入，否则一浮一嵌叠成重影。
 - **本地 xlsx 贴图必须格内锚定**：`build_table.py` 用 `TwoCellAnchor(editAs="twoCell")` 把切片按比例 fit 进第 10 行格内居中，随单元格移动/缩放/排序；**禁止 oneCellAnchor 浮动锚点**（否则 Excel/WPS 打开图片可自由拖动、溢出格子，用户会判定"没嵌入单元格"）。重建后解包 `xl/drawings/drawing*.xml` 校验：`twoCellAnchor` 数 = 镜数、`oneCellAnchor` = 0。
+- **交付目录无过程缓存残留**：`cleanup_cache.py --apply` 后目录仅剩白名单交付物（xlsx / `镜头NN.jpg` / `切片总览.jpg` / `spec.json`），`frames/`、`subs/`、`contact_*`、`subsheet_*`、`audio.wav`、`scene.log` 已删；删后 `镜头NN.jpg` 数仍 = spec 镜数、本地 xlsx 完好。清理只在交付校验通过后做，分析中不清。
 
 ## 7. 批量任务与效率（多条视频并行）
 
@@ -123,3 +126,26 @@ python3 scripts/build_table.py spec.json --no-images --out 导入用_无图.xlsx
 ## 9. 已否决，不要再提
 
 Numbers / WPS 做渲染校验；固定 9:16 切片；输出「画面字」层；第 2 行保留结构口径尾注；用段号、占比、景别、运镜字段撑表。
+
+## 10. 本地缓存与交付目录清理（交付后必做）
+
+拆片过程会在项目目录产生大量可重建的中间缓存（抽帧、字幕带、接触印片、音频、日志、飞书发布 payload）。**飞书表与本地 xlsx 交付完成后必须清理**，避免缓存长期堆积在用户项目文件夹；清理只删过程缓存，绝不删交付物。统一用 `scripts/cleanup_cache.py`，**默认 dry-run 只报告，加 `--apply` 才删**。
+
+**交付目录保留白名单（永不自动删）**：
+
+- `横版分镜表_<片名>_<时长>s.xlsx`：本地带图归档；
+- `镜头01.jpg…镜头NN.jpg`：按镜序交付切片，与表列一一对应，**严禁误删**；
+- `切片总览.jpg`（若有）、`spec.json`（唯一事实源，改稿 / `update_feishu_sheet.py` 依赖）；
+- 源视频 mp4/mov（用户素材，不删）；`导入用_无图.xlsx` 等备选路径产物默认保留。
+
+**过程缓存黑名单（交付校验通过后可删）**：
+
+- 默认档 `--apply`（大体积、可由 `prep_video.py` 重跑重建）：`frames/`、`subs/`、`.cache/`、`__pycache__/`、`contact_*.jpg`、`subsheet_*.jpg`、`audio.wav`、`scene.log`、`prep.log`；
+- 深度档 `--apply --deep`（已并入 spec / 飞书的小中间件）：`cuts.txt`、`probe.json`、`whisper.txt`、`values_direct.json`、`styles_direct.json`；
+- `_tmp_*.xlsx` 临时表默认不删，需显式 `--include-tmp`。
+
+**清理时机（质量门之后）**：飞书回读 `float=0 / embed=镜数`、本地带图 xlsx 已生成且可打开、`镜头NN.jpg` 数 = spec 镜数、已向用户交付飞书链接与本地文件夹之后再清。**清理不影响已发布飞书表**（图片已 embed 上传，删本地缓存不影响在线表）。分析中（未切片 / 未建表）不清，避免误删唯一抽帧。
+
+**安全闸（脚本强制，不满足则该目录整体跳过、不删任何文件）**：目录须有可解析的 `spec.json` 且 shots 非空；`镜头NN.jpg` 数 = `spec.shots` 数；至少 1 个 `横版分镜表_*.xlsx`。只按明确黑名单名删除，**禁止 `rm -rf 目录/*` 或通配 `*.jpg`**（会误删镜头图）。批量任务**每条交付后即清**，不跨条堆积；批次全部结束且确认无需增量返工时，可整目录删 `.cache/`。
+
+**过程中存放**：抽帧 / 字幕带等重缓存统一放任务项目目录内的 `frames/`、`subs/` 或 `.cache/<视频sha256>/`，不散落桌面或源视频目录（呼应"切片抽帧一律存项目文件夹"）；最终 `镜头NN.jpg` 落项目目录根。
