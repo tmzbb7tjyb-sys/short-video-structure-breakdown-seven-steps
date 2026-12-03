@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# 虚拟环境
+.venv/
+venv/
+env/
+
+# 系统 / 编辑器
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# 运行产物与缓存（拆片产物默认落在项目文件夹，不入库）
+*.log
+.cache/
+*.mp4
+*.wav
+*.jpg
+*.jpeg
+*.png
+!README.md
