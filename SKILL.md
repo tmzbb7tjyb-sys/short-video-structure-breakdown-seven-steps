@@ -28,13 +28,13 @@ description: 短视频结构拆分-七步法 1.0。把一条竖屏带货片或�
 
 > **七步是叙述顺序，执行按依赖并行**（完整 DAG 与四阶段时序见 `references/efficiency-playbook.md` 第 3 节）：口播转写与抽帧/切点/字幕带在 T0 并行启动；切点定稿是关键路径，定稿后立即切片并把口播/字幕按镜归位；第 5 步三层对齐与第 6 步打标合并为逐镜一次看片完成；第 7 步建表交付。字幕采集（切点前粗采）与逐镜归位（切点后）拆两段，不要在切点未定前逐镜截图。
 
-1. **取口播**：本地 mp4 传飞书妙记拿逐字稿（或 faster-whisper 本地转写）。妙记只给整段时间戳，仅取文本，不能当分镜；该步耗时且异步，源片一进来就后台发起，不阻塞抽帧。
-2. **读片内字幕**：逐镜截图后放大读，按原样抄（含 emoji、断行）。字幕与口播是两套文本，不得互相替代或推测。
+1. **取口播**：本地 mp4 传飞书妙记拿逐字稿（或 faster-whisper 本地转写）。妙记只给整段时间戳，仅取文本，不能当分镜；该步耗时且异步，源片一进来就后台发起，不阻塞抽帧。用 `prep_video.py` 时转写**一次直接出 `whisper.srt`（带时间戳，归镜用）+ `whisper.txt`**，不要先 txt 后补 SRT。
+2. **读片内字幕**：切点前先用 `prep_video.py --sub-y auto`（亮黄像素自动定位）或抽帧人工定 y 裁字幕带、堆叠一次实读；切点定稿后逐镜截图放大读，按原样抄（含 emoji、断行）。字幕与口播是两套文本，不得互相替代或推测；**禁止不定位 y 就盲裁画面底部**（带货片字幕常在顶部）。
 3. **定切点**：30fps 抽帧做差分找切换，切点落在动作起势处，人工复核后写成 `0.00–4.93s` 区间。
 4. **切片**：ffmpeg 按切点截取，**比例跟源片**（540×960 出 540×960，1080×1920 出 1080×1920），禁止统一拉成 9:16；交给表格的缩略图存 360×640。
 5. **三层对齐**：每镜填本镜动作 / 口播文案 / 片内字幕；字幕有但口播没读的句子，在该行注明「（片内字幕，口播未读）」。
 6. **打模块标签**：按第 4 节与 `references/selling-point-taxonomy.md` 逐镜定模块。第 6 行只填受控词表内的**一个一级模块名**（通用底座十项＋通用扩展七项；汽车片可用汽车专属八项），行业细类（如风味口味、面料工艺、智能座舱）写进第 5 行公式条括号证据，不另占列。
-7. **建表交付（默认飞书直建）**：写 spec.json → `scripts/publish_direct_feishu.py <项目目录>` 直接 `+workbook-create` 一步建表写值+样式+合并+冻结 → 逐列 `+cells-set-image` 嵌图 → 回读校验 → 最后 `build_table.py` 归档本地带图 xlsx → 交付。需先本地审 xlsx/导入保真时走备选 `scripts/publish_breakdown.py`（build 两版→import→styles→嵌图）。新片分析起点用 `scripts/prep_video.py`（抽帧/接触印片/scene 切点/whisper/字幕带/切片初筛）；已发布表改模块/公式用 `scripts/update_feishu_sheet.py` 原地更新。批量多条与提速见 `references/efficiency-playbook.md`。
+7. **建表交付（默认飞书直建）**：写 spec.json → `scripts/publish_direct_feishu.py <项目目录>` 直接 `+workbook-create` 一步建表写值+样式+合并+冻结 → 逐列 `+cells-set-image` 嵌图 → 回读校验 → 最后 `build_table.py` 归档本地带图 xlsx → 交付。需先本地审 xlsx/导入保真时走备选 `scripts/publish_breakdown.py`（build 两版→import→styles→嵌图）。新片分析起点用 `scripts/prep_video.py`（抽帧/接触印片/scene 切点/whisper 一次 SRT+TXT/字幕带 auto 定位/切片初筛，`--gen-spec` 可按 shots+SRT 生成 spec 骨架）；已发布表改模块/公式用 `scripts/update_feishu_sheet.py` 原地更新。批量多条与提速见 `references/efficiency-playbook.md`。
 
 顺序不可换：先切点与字幕，再有列；先定模块，再谈配色。
 
@@ -116,6 +116,9 @@ python3 scripts/build_table.py spec.json --no-images --out 导入用_无图.xlsx
 - **跨条分析并行**：多条先后台跑 `prep_video.py`（ffmpeg/whisper CPU 密集，并行度按核数 2–3 条），模型批量 Read 接触印片与字幕堆叠图，再逐条复核打标；一条在逐镜分析时另一条可在采集/切点阶段，形成流水线重叠。
 - **发布并行**：不同视频是独立飞书表（不同 token），可并行 `publish_breakdown.py`；同一表内 `+cells-set-image` 默认串行，并发需小步验证、失败回退。
 - **少读帧**：接触印片烧时间码一次看全片，字幕带裁剪堆叠一次实读；切点模糊才 4fps 密集复核。
+- **T2 逐镜分批**：先 Read `切片总览.jpg` 建立全片印象，再每批 4–5 张 Read 切片（一次并行 8 张 360×640 会超时补读）；可用 `prep_video.py --gen-spec` 骨架（voice 已按 SRT 归并），模型只补 module/action/subtitle。
+- **启动即并行、按阶段读文档**：源片进来先后台起 prep/whisper，手册与脚本按阶段读（T0 前读 prep/手册第 3、5 节，T2 前读 table-spec/taxonomy，发布前读 publish 脚本），不要启动前串行通读全部源码。
+- **汇总墙钟**：每条交付回复给出并行采集 / 飞书发布 / 批次端到端阶段耗时，并区分执行墙钟与用户感知口径。
 - **缓存与增量**：按视频 hash 缓存抽帧/转写；只改模块/公式用 `update_feishu_sheet.py` 原地更新，不重抽帧、不重嵌图、不换链接。
 - **质量门前置**：包装≠卖点（第 4 节）、本地 TwoCellAnchor、飞书 float=0/embed=镜数，建表与发布时即校验，避免整批返工。
 

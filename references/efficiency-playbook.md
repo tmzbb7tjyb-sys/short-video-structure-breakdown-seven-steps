@@ -8,7 +8,7 @@
 
 ```
 源视频(本地 mp4)
-  └─ ① 本地分析：prep_video.py 自动抽帧/接触印片/场景切点/whisper/字幕带
+  └─ ① 本地分析：prep_video.py 自动抽帧/接触印片/场景切点/whisper(一次出 SRT+TXT)/字幕带(--sub-y auto 自动定位)/切片；可先 --gen-spec 出 spec.skeleton.json 骨架
         → 模型复核切点、三层对齐、逐镜打标 → 写 spec.json（唯一事实源）
   └─ ② 飞书直建：publish_direct_feishu.py <项目目录>
         → +workbook-create --values 一步写固定十行 + --styles 合并/配色/行高列宽/冻结
@@ -56,9 +56,9 @@ SKILL 第 2 节的七步按"讲清楚"排列；实际执行按依赖关系并行
 
 ### 3.2 推荐四阶段时序（单条）
 
-- **T0 并行采集**：①口播转写后台跑 ＋ ②`prep_video.py` 抽帧/烧码接触印片/scene 切点/字幕带。
+- **T0 并行采集**：①口播转写后台跑 ＋ ②`prep_video.py` 抽帧/烧码接触印片/scene 切点/字幕带。转写**一次直接出 `whisper.srt`（带时间戳）+ `whisper.txt`**，不要先 txt 后补 SRT；字幕带优先 `--sub-y auto` 亮黄像素自动定位（实测顶部字幕带 y≈232/h≈76 命中），检测不到再手动 `--sub-y`，**禁止不定位就盲裁底部**。
 - **T1 切点定稿（关键路径）**：人工复核切点（合并误切、补漏切）→ 批量切片 ＋ 口播/字幕按时间戳归镜；**切点定稿即做质量门**（镜数＝切片数＝表列数、切片比例跟源片），别等建表返工。
-- **T2 逐镜分析（5＋6 合并）**：看切片图，动作/口播/字幕对齐＋模块判定一次完成 → 写 `spec.json`。
+- **T2 逐镜分析（5＋6 合并）**：先 Read `切片总览.jpg` 建立全片印象，再**每批 4–5 张** Read 切片（一次并行 8 张 360×640 会超时重试）；动作/口播/字幕对齐＋模块判定一次完成。可先 `--gen-spec` 出 `spec.skeleton.json`（镜区间＋voice 已按 SRT 归并），模型只补 module/action/subtitle，校对后另存 `spec.json`。
 - **T3 交付（7）**：`publish_direct_feishu.py` 直建飞书 → 嵌图 → 回读校验 → `build_table.py` 本地归档。
 
 ### 3.3 顺序调整要点
@@ -81,7 +81,8 @@ SKILL 第 2 节的七步按"讲清楚"排列；实际执行按依赖关系并行
 ## 5. 减少视觉 Read 轮次
 
 - `prep_video.py` 一次生成**烧时间码的接触印片**（PIL 拼图，每格标秒），一次 Read 看全片；切点模糊处再对该区间抽 4fps 密集复核图。
-- 字幕带按片定位 y 坐标裁剪（如 y=940/h=150），`subsheet_*.jpg` 纵向堆叠后一次 Read 实读；字幕必须按原样抄，ASR 同音错误依据包装实物与烧录字幕校正。
+- 字幕带**先定位 y 再裁剪**：优先 `--sub-y auto`（亮黄强调字幕像素自动检测，带货片关键词多为黄色）；全白字幕/检测不到时先抽几帧人工读出字幕所在 y（本片字幕在顶部 y≈249–285，盲裁底部 y=1000 只会得到产品画面），再 `--sub-y <y> --sub-h <h>`。`subsheet_*.jpg` 纵向堆叠后一次 Read 实读；字幕必须按原样抄，ASR 同音错误依据包装实物与烧录字幕校正。
+- **逐镜切片 Read 分批**：单批并行 Read 控制在 4–5 张（360×640），一次 8 张易超时导致个别镜补读；先看 `切片总览.jpg`（5×5 带镜号）再分批精读，减少往返。
 - 口播与字幕是两套文本：字幕有而口播未读的镜头，口播格注「（片内字幕，口播未读）」；无口播/无字幕分别按 Skill 口径标注，**不得按字幕编造口播**。
 
 ## 6. 缓存与增量返工
@@ -101,7 +102,7 @@ SKILL 第 2 节的七步按"讲清楚"排列；实际执行按依赖关系并行
 
 ## 8. ASR 与运行环境
 
-- faster-whisper：快速初转可用 `small`/`int8`，关键片用 `medium` 复核；有 GPU 用 `device=cuda`；CLI 用 `-o 文件.txt -f txt --model <m>`（不是 `--output_dir/--output_format`）。
+- faster-whisper：快速初转可用 `small`/`int8`，关键片用 `medium` 复核；有 GPU 用 `device=cuda`。`prep_video.py` 已默认 `-f srt` 一次转写并解析出 `whisper.srt`（带时间戳，归镜用）与 `whisper.txt`（纯文本）；手动跑 CLI 用 `-o 文件.srt -f srt --model <m>`（不是 `--output_dir/--output_format`），**不要先 `-f txt` 再补跑 SRT**（模型 CPU 转写重复一遍）。
 - 本机无 LibreOffice 时不做 xlsx 转图预览，靠回读单元格/样式/锚点核对；可选安装 LibreOffice 做本地渲染抽检。
 - ffmpeg/ffprobe/faster-whisper 路径：通常在 `~/.local/bin/`（新 Shell 默认 PATH 不含时先 `export PATH="$HOME/.local/bin:$PATH"`；脚本也会自动探测 `~/.local/bin`、`/opt/homebrew/bin`、`/usr/local/bin`）。
 
@@ -109,11 +110,40 @@ SKILL 第 2 节的七步按"讲清楚"排列；实际执行按依赖关系并行
 
 | 脚本 | 作用 | 何时用 |
 |---|---|---|
-| `prep_video.py <视频> --out <目录> [--fps 2] [--whisper-model medium] [--sub-y 940 --sub-h 150] [--shots shots.json]` | 抽帧/接触印片/scene 切点/whisper/字幕带/按点切片 | 每条视频分析起点 |
+| `prep_video.py <视频> --out <目录> [--fps 2] [--whisper-model medium] [--no-whisper] [--sub-y 940\|auto] [--sub-h 150] [--sub-auto] [--shots shots.json] [--gen-spec] [--skeleton-only] [--title 片名]` | 抽帧/接触印片/scene 切点/whisper(一次 SRT+TXT)/字幕带(auto 定位)/按点切片/spec 骨架 | 每条视频分析起点 |
 | `publish_direct_feishu.py <项目目录> [--no-local-xlsx] [--title-suffix 后缀]` | **默认**：workbook-create 直建十行+样式 → 嵌图 → 校验 → 本地归档 xlsx | 新片一键直建发布 |
 | `build_table.py spec.json --out x.xlsx`（`--no-images` 出导入版） | 固定十行版式、模块配色、TwoCellAnchor 嵌图 | 本地归档 / 备选导入版 |
 | `publish_breakdown.py <项目目录>` | 备选：build 两版 → 导入飞书 → 样式 → 逐格嵌图 → 回读校验，打印 URL | 需先审 xlsx / 导入保真 |
 | `update_feishu_sheet.py <目录> <token> <sheet_id>` | 改 spec 后原地更新 A5/B6/第6行底色并回读 | 已发布表改模块/公式 |
 | `cleanup_cache.py <目录...> 或 --root <根> [--apply] [--deep] [--include-tmp]` | 交付后安全清理过程缓存；默认 dry-run，`--apply` 才删，带交付完整性安全闸 | 每条交付完成后收尾 |
+
+## 10. 单条墙钟基线与提速 SOP（2026-12-07 实测，34s / 25 镜）
+
+> 仅作量级参考（片长、镜数、模型速度、机器核数差异大），不是硬性 SLA；目的是把返工与串行轮次压下去。
+
+**阶段墙钟（执行墙钟＝T0 启动 → 本地 xlsx 归档）**：
+
+| 阶段 | 实测 | 主要耗时 |
+|---|---|---|
+| T0 并行采集 | ≈5 min | whisper 转写为最长支线；本片曾因先 txt 后补 SRT 多跑一轮 |
+| T1 切点＋切片 | ≈4 min | 接触印片复核、合并 scene 抖动、25 张切片 |
+| T2 逐镜分析＋spec | ≈17 min | 占比最大；含 3 张切片并行 Read 超时补读 |
+| T3 飞书发布 | ≈83 s | 直建＋逐格嵌图＋回读＋本地归档 |
+| **执行墙钟合计** | **≈33 min** | 10:18 启动 → 10:50:56 xlsx 归档 |
+| 用户感知端到端 | ≈38–40 min | 另含启动环境侦察与交付后清理 |
+
+**本次返工点（已固化为脚本/手册约束）**：
+
+1. 字幕盲裁底部（y=1000/h=280）全是产品画面、无字幕 → 像素扫描重定位到顶部 y≈249–285；改为 `--sub-y auto` 自动检测。
+2. whisper 先出无时间戳 txt，归镜时补跑 SRT，重复占 CPU → prep 一次出 SRT+TXT。
+3. 一次并行 Read 8 张切片，镜头 10/13/15 超时补读 → T2 每批 4–5 张、先看总览。
+4. 启动前串行通读 8 个手册/脚本源码 → 启动即并行发起采集，手册与脚本按阶段读（T0 前读 prep/本手册第 3、5 节；T2 前再读 table-spec/taxonomy；发布前读 publish 脚本参数）。
+
+**通用提速纪律**：
+
+- 源片一进来先后台起 `prep_video.py`（含 whisper），再做环境/手册准备，不要等采集完才读文档。
+- 能并行的工具调用（抽帧/转写/场景检测、多批 Read、飞书回读与本地归档）一次发出；有依赖的才串行。
+- 每条交付回复汇总阶段墙钟（并行采集 / 飞书发布 / 批次端到端），并标注执行墙钟与用户感知口径，便于复盘（用户偏好）。
+- 批量多条走第 4 节跨片流水线重叠；T2 是模型密集关键路径，优先保证不返工，而非压缩单镜判断时间。
 
 > 脚本只负责版式与自动化；切点、模块、口播/字幕对齐、公式条证据由模型判断，质量门见 SKILL 第 6 节。
